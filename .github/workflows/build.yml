@@ -1,0 +1,58 @@
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+concurrency:
+  group: apk-build
+  cancel-in-progress: false
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 20}
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - run: npm install
+      - run: npm run setup --if-present
+      - run: npx cap add android
+      - name: Icons
+        run: |
+          if [ -f assets/icon-only.png ]; then npx @capacitor/assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000'; fi
+      - run: npx cap sync android
+      - name: Set version
+        env:
+          VC: ${{ github.run_number }}
+          VN: '1.0.0'
+        run: |
+          sed -i -E "s/versionCode [0-9]+/versionCode $VC/; s/versionName \"[^\"]*\"/versionName \"$VN\"/" android/app/build.gradle
+          grep -n "version" android/app/build.gradle || true
+      - name: Build and sign release APK
+        env:
+          SIGN_KEY: ${{ secrets.SIGN_KEY }}
+          SIGN_CERT: ${{ secrets.SIGN_CERT }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease
+          cd ..
+          echo "$SIGN_KEY" | base64 -d > key.pk8
+          echo "$SIGN_CERT" | base64 -d > cert.der
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          UNS=$(find android/app/build/outputs/apk/release -name '*.apk' | head -1)
+          $BT/zipalign -p -f 4 "$UNS" aligned.apk
+          $BT/apksigner sign --key key.pk8 --cert cert.der --out coffee-machinecc.apk aligned.apk
+          $BT/apksigner verify --print-certs coffee-machinecc.apk
+          rm -f key.pk8 cert.der aligned.apk
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_number }}" coffee-machinecc.apk --title "1.0.0 (build ${{ github.run_number }})" --notes-file .upores-notes.md
+      - name: Tidy old releases
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName --jq '.[5:][].tagName' | xargs -r -n1 gh release delete --cleanup-tag -y

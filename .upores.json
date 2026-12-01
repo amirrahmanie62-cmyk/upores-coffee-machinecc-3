@@ -1,0 +1,12 @@
+{
+ "name": "Coffee machinecc",
+ "appId": "com.upores.coffeemachinecc",
+ "slug": "coffee-machinecc",
+ "bg": "#000000",
+ "tp": false,
+ "version": "1.0.0",
+ "mode": "capacitor",
+ "wd": "",
+ "signed": true,
+ "updated": "2026-12-01T11:42:57.630Z"
+}
